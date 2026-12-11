@@ -254,13 +254,78 @@ int gcn64lib_mempak_writeBlock(rnt_hdl_t hdl, unsigned char channel, unsigned sh
 	return 0;
 }
 
+static void mempak_switch_bank(rnt_hdl_t hdl, unsigned char channel, unsigned int bank)
+{
+	unsigned char bankbuf[32];
+	memset(bankbuf, (unsigned char)bank, sizeof(bankbuf));
+	gcn64lib_mempak_writeBlock(hdl, channel, 0x8000, bankbuf);
+}
+
+/**
+ * \brief Try to identify the size (number of 32-KiB banks) of a mempak
+ *
+ * Probes banks 1..MEMPAK_BANKS_MAX by switching to the candidate bank and
+ * reading a few blocks. A bank that is really present contains formatted
+ * data (with the block checksums and the 0x80 marker pattern) and therefore
+ * never reads back as uniform bytes. When the bank index is out of range,
+ * cards answer with uniform bytes (typically all 0x00, 0x80 or 0xFF) or
+ * fail the block CRC, so the probe stops at the first such bank.
+ *
+ * The detection is heuristic: an unformatted (never used) high-capacity bank
+ * could be mistaken for absence. When in doubt, pass an explicit size
+ * (--mempak_size on the command line, or the size combo box in the GUI).
+ *
+ * \return Number of banks detected (>= 1), or a negative value on error.
+ */
+int gcn64lib_mempak_detect_size(rnt_hdl_t hdl, unsigned char channel)
+{
+	static const unsigned int probe_offsets[] = { 0x0000, 0x2020, 0x0800 };
+	unsigned char buf[32];
+	unsigned int bank;
+	int res, detected = 1;
+
+	if (gcn64lib_mempak_detect(hdl, channel)) {
+		return -1;
+	}
+
+	for (bank = 1; bank <= MEMPAK_BANKS_MAX; bank++) {
+		unsigned int i;
+		int uniform = 1;
+		int failed = 0;
+
+		mempak_switch_bank(hdl, channel, bank);
+
+		for (i = 0; i < sizeof(probe_offsets)/sizeof(probe_offsets[0]); i++) {
+			res = gcn64lib_mempak_readBlock(hdl, channel, (unsigned short)probe_offsets[i], buf);
+			if (res != 0x20) {
+				failed = 1;
+				break;
+			}
+			if (buf[0] != buf[1] || buf[0] != buf[16] || buf[0] != buf[31]) {
+				uniform = 0;
+			}
+		}
+
+		if (failed || uniform) {
+			break;
+		}
+
+		detected = (int)bank + 1;
+	}
+
+	/* Always leave the card on bank 0 */
+	mempak_switch_bank(hdl, channel, 0);
+
+	return detected;
+}
+
 /**
  * \brief Read a physical mempak
  * \param hdl The Adapter handler
  * \param channel The adapter channel (for multi-port adapters)
  * \param pak Pointer to mempak_structure pointer to store the new mempak
  * \param progressCb Callback to notify read progress (called after each block). Return non-zero to abort.
- * \param pak_size Total size in bytes to read. 0 = default single-bank (MEMPAK_MEM_SIZE).
+ * \param pak_size Total size in bytes to read. 0 = auto-detect the pak size.
  * \return 0: Success, -1: No mempak, -2: IO/error, -3: Other errors, -4: Aborted
  */
 int gcn64lib_mempak_download(rnt_hdl_t hdl, int channel, mempak_structure_t **mempak,
@@ -277,16 +342,21 @@ int gcn64lib_mempak_download(rnt_hdl_t hdl, int channel, mempak_structure_t **me
 		return -3;
 	}
 
-	/* Resolve size */
+	/* Resolve size: 0 = auto-detect the number of banks on the hardware */
 	if (pak_size == 0) {
-		total_size = MEMPAK_MEM_SIZE;
+		int detected = gcn64lib_mempak_detect_size(hdl, channel);
+		if (detected < 0) {
+			return -1;
+		}
+		n_banks = (unsigned int)detected;
+		printf("Detected mempak size: %u bank(s) (%u kilobits)\n",
+		       n_banks, n_banks * 256);
 	} else {
 		n_banks = pak_size / MEMPAK_BANK_SIZE;
 		if (n_banks == 0) n_banks = 1;
 		if (n_banks > MEMPAK_BANKS_MAX) n_banks = MEMPAK_BANKS_MAX;
-		total_size = n_banks * MEMPAK_BANK_SIZE;
 	}
-	n_banks = total_size / MEMPAK_BANK_SIZE;
+	total_size = n_banks * MEMPAK_BANK_SIZE;
 
 	if (gcn64lib_mempak_detect(hdl, channel)) {
 		return -1;
