@@ -1,0 +1,37 @@
+name: macOS build
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  build-macos-binary:
+
+    runs-on: macos-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install required dependencies
+      run: |
+        brew install pkg-config
+        brew install hidapi
+        brew install gtk3
+        brew install zlib
+    - name: Build
+      working-directory: src
+      run: |
+        export PKG_CONFIG_PATH="$(brew --prefix zlib)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:$PKG_CONFIG_PATH"
+        make
+    - name: Smoke test the CLI tools
+      run: |
+        ./src/gcn64ctl --help
+        ./src/mempak_format -f mpk -b 1 /tmp/test1.mpk
+        ./src/mempak_format -f mpk -b 62 /tmp/test62.mpk
+        ./src/mempak_ls /tmp/test62.mpk | grep "Banks: 62"
+    - name: Upload binaries
+      uses: actions/upload-artifact@v4
+      with:
+        name: macos-binaries
+        path: src/gcn64ctl
