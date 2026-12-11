@@ -286,15 +286,22 @@ int mempak_stresstest(rnt_hdl_t hdl, int channel, int first_test, unsigned int p
 	int res;
 	int no_disconnect = 0;
 
-	/* Resolve size */
+	/* Resolve size: 0 = auto-detect the number of banks on the hardware */
 	if (pak_size == 0) {
-		total_size = MEMPAK_MEM_SIZE;
+		int detected = gcn64lib_mempak_detect_size(hdl, channel);
+		if (detected < 0) {
+			printf("No mempak detected\n");
+			return -1;
+		}
+		n_banks = (unsigned int)detected;
+		printf("Detected mempak size: %u bank(s) (%u kilobits)\n",
+		       n_banks, n_banks * 256);
 	} else {
 		n_banks = pak_size / MEMPAK_BANK_SIZE;
 		if (n_banks == 0) n_banks = 1;
 		if (n_banks > MEMPAK_BANKS_MAX) n_banks = MEMPAK_BANKS_MAX;
-		total_size = n_banks * MEMPAK_BANK_SIZE;
 	}
+	total_size = n_banks * MEMPAK_BANK_SIZE;
 
 	u->multi_progress = 1;
 

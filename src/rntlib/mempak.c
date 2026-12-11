@@ -354,8 +354,11 @@ mempak_structure_t *mempak_loadFromFile(const char *filename)
 
 	printf("File size: %ld bytes\n", file_size);
 
-	/* Raw binary images.
-	 * Accept any multiple of MEMPAK_BANK_SIZE (1, 4, 16, 62 banks, etc.)
+	/* Raw binary images, as produced/consumed by N64 emulators
+	 * (Mupen64Plus, Project64/N-Rage, ares, RetroArch Mupen64Plus-Next,
+	 * simple64). Accept any multiple of MEMPAK_BANK_SIZE up to
+	 * MEMPAK_BANKS_MAX (1, 4, 16 or 32 banks, ie. 256 kb, 1 Mb, 4 Mb or
+	 * the theoretical 8 Mb maximum).
 	 * The old 4-image MPK4 format corresponds to 4 banks. */
 	if (file_size > 0 && (file_size % MEMPAK_BANK_SIZE) == 0) {
 		unsigned int banks = (unsigned int)(file_size / MEMPAK_BANK_SIZE);

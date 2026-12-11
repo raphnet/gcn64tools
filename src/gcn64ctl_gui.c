@@ -967,24 +967,29 @@ G_MODULE_EXPORT void onFileRescan(GtkWidget *wid, gpointer data)
 }
 
 /* Called when the user picks a different mempak size in the combo box.
- * The active row ID maps to: 0=32K, 1=128K, 2=512K, 3=1984K */
+ * The active row ID maps to: 0=Auto (detect), 1=32K, 2=128K, 3=512K, 4=1024K */
 G_MODULE_EXPORT void mempak_size_changed(GtkComboBox *combo, gpointer data)
 {
 	struct application *app = data;
 	static const unsigned int sizes[] = {
+		0, /* auto-detect on the hardware */
 		MEMPAK_SIZE_32K,
 		MEMPAK_SIZE_128K,
 		MEMPAK_SIZE_512K,
-		MEMPAK_SIZE_1984K,
+		MEMPAK_SIZE_1024K,
 	};
 	gint idx = gtk_combo_box_get_active(combo);
 	if (idx >= 0 && idx < (gint)(sizeof(sizes)/sizeof(sizes[0]))) {
 		app->mempak_size = sizes[idx];
 	} else {
-		app->mempak_size = 0; /* fallback: default 32 KiB */
+		app->mempak_size = 0; /* fallback: auto-detect */
 	}
-	printf("Mempak size set to %u bytes (%u bank(s))\n",
-	       app->mempak_size, app->mempak_size / MEMPAK_BANK_SIZE);
+	if (app->mempak_size) {
+		printf("Mempak size set to %u bytes (%u bank(s))\n",
+		       app->mempak_size, app->mempak_size / MEMPAK_BANK_SIZE);
+	} else {
+		printf("Mempak size set to auto-detect\n");
+	}
 }
 
 static int mempak_io_progress_cb(int progress, void *ctx)
@@ -1167,8 +1172,8 @@ main( int    argc,
 
 	app.mpke = mpkedit_new(&app);
 
-	/* Default mempak size: standard 32 KiB single-bank */
-	app.mempak_size = MEMPAK_SIZE_32K;
+	/* Default mempak size: auto-detect on the hardware */
+	app.mempak_size = 0;
 	{
 		GtkComboBox *cb = GTK_COMBO_BOX(gtk_builder_get_object(app.builder, "cb_mempak_size"));
 		if (cb) gtk_combo_box_set_active(cb, 0);

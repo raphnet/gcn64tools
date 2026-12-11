@@ -4,13 +4,17 @@
 /* Size of one bank (standard Controller Pak) */
 #define MEMPAK_MEM_SIZE		0x8000
 
-/* Multi-bank sizes in bytes — matches Datel / ares conventions */
-#define MEMPAK_SIZE_32K		0x8000		/* 1  bank  — Standard Nintendo Controller Pak */
-#define MEMPAK_SIZE_128K	0x20000		/* 4  banks — Datel 1Meg Memory Card           */
-#define MEMPAK_SIZE_512K	0x80000		/* 16 banks — Datel 4Meg Memory Card           */
-#define MEMPAK_SIZE_1984K	0x1F0000	/* 62 banks — Maximum possible                 */
+/* Multi-bank sizes in bytes. The N64 Controller Pak bus carries 256 kilobits
+ * per bank; larger cards (and the emulator images they produce) are made of
+ * multiple 32-KiB banks, up to a theoretical maximum of 8 megabits (1 MiB).
+ * These sizes match the raw images handled by N64 emulators (Mupen64Plus,
+ * Project64/N-Rage, ares, RetroArch Mupen64Plus-Next, simple64). */
+#define MEMPAK_SIZE_32K		0x8000		/* 256 kilobits - 1  bank  - Standard Nintendo Controller Pak */
+#define MEMPAK_SIZE_128K	0x20000		/* 1 megabit     - 4  banks - Datel 1Meg Memory Card           */
+#define MEMPAK_SIZE_512K	0x80000		/* 4 megabits    - 16 banks - Datel 4Meg Memory Card           */
+#define MEMPAK_SIZE_1024K	0x100000	/* 8 megabits    - 32 banks - Theoretical maximum             */
 
-#define MEMPAK_BANKS_MAX	62
+#define MEMPAK_BANKS_MAX	32
 #define MEMPAK_BANK_SIZE	MEMPAK_MEM_SIZE
 
 /* Derive bank count from a total size */
