@@ -1987,6 +1987,7 @@ configurable parameters.</property>
                                       <item translatable="yes">1 megabit (128 KiB, 4 banks)</item>
                                       <item translatable="yes">4 megabits (512 KiB, 16 banks)</item>
                                       <item translatable="yes">8 megabits (1 MiB, 32 banks)</item>
+                                      <item translatable="yes">62 banks (ares maximum, 1984 KiB)</item>
                                     </items>
                                     <signal name="changed" handler="mempak_size_changed" swapped="no"/>
                                   </object>
