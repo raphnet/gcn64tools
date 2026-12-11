@@ -95,10 +95,11 @@ static void printUsage(void)
 	printf("  --n64_getstatus                    Read N64 controller status now\n");
 	printf("  --n64_getcaps                      Get N64 controller capabilities (or status such as pak present)\n");
 	printf("  --mempak_size size                 Set the memory pak size for the next mempak operation.\n");
-	printf("                                         32k  (or 32768)   — Standard Nintendo Controller Pak (default)\n");
-	printf("                                         128k (or 131072)  — Datel 1Meg (4 banks)\n");
-	printf("                                         512k (or 524288)  — Datel 4Meg (16 banks)\n");
-	printf("                                         1984k (or 2031616)— Maximum (62 banks)\n");
+	printf("                                         32k  (or 32768)    - Standard Controller Pak, 256 kilobits (default: auto-detect)\n");
+	printf("                                         128k (or 131072)   - 1 megabit card (4 banks)\n");
+	printf("                                         512k (or 524288)   - 4 megabit card (16 banks)\n");
+	printf("                                         1024k (or 1048576) - 8 megabit card, theoretical maximum (32 banks)\n");
+	printf("                                         If not specified, the size is detected when reading the mempak.\n");
 	printf("  --n64_mempak_dump                  Dump N64 mempak contents (Use with --outfile to write to file)\n");
 	printf("  --n64_mempak_write file            Write file to N64 mempak\n");
 	printf("  --n64_init_rumble                  Send rumble pack init command\n");
@@ -484,6 +485,12 @@ int main(int argc, char **argv)
 					}
 					if (*end == 'k' || *end == 'K') v *= 1024;
 					else if (*end == 'm' || *end == 'M') v *= 1024 * 1024;
+					if (v != MEMPAK_SIZE_32K && v != MEMPAK_SIZE_128K &&
+					    v != MEMPAK_SIZE_512K && v != MEMPAK_SIZE_1024K) {
+						fprintf(stderr, "Unsupported mempak size: %s\n", optarg);
+						fprintf(stderr, "Supported sizes: 32k, 128k, 512k, 1024k\n");
+						return -1;
+					}
 					mempak_size = (unsigned int)v;
 					printf("Mempak size set to %u bytes (%u bank(s))\n",
 					       mempak_size, mempak_size / MEMPAK_BANK_SIZE);

@@ -1959,6 +1959,51 @@ configurable parameters.</property>
                               </packing>
                             </child>
                             <child>
+                              <object class="GtkBox" id="box_mempak_size">
+                                <property name="visible">True</property>
+                                <property name="can_focus">False</property>
+                                <property name="spacing">6</property>
+                                <child>
+                                  <object class="GtkLabel" id="lbl_mempak_size">
+                                    <property name="visible">True</property>
+                                    <property name="can_focus">False</property>
+                                    <property name="xalign">0</property>
+                                    <property name="label" translatable="yes">Mempak size:</property>
+                                  </object>
+                                  <packing>
+                                    <property name="expand">False</property>
+                                    <property name="fill">True</property>
+                                    <property name="position">0</property>
+                                  </packing>
+                                </child>
+                                <child>
+                                  <object class="GtkComboBoxText" id="cb_mempak_size">
+                                    <property name="visible">True</property>
+                                    <property name="can_focus">False</property>
+                                    <property name="active">0</property>
+                                    <items>
+                                      <item translatable="yes">Auto-detect</item>
+                                      <item translatable="yes">256 kilobits (32 KiB, standard)</item>
+                                      <item translatable="yes">1 megabit (128 KiB, 4 banks)</item>
+                                      <item translatable="yes">4 megabits (512 KiB, 16 banks)</item>
+                                      <item translatable="yes">8 megabits (1 MiB, 32 banks)</item>
+                                    </items>
+                                    <signal name="changed" handler="mempak_size_changed" swapped="no"/>
+                                  </object>
+                                  <packing>
+                                    <property name="expand">False</property>
+                                    <property name="fill">True</property>
+                                    <property name="position">1</property>
+                                  </packing>
+                                </child>
+                              </object>
+                              <packing>
+                                <property name="expand">False</property>
+                                <property name="fill">True</property>
+                                <property name="position">5</property>
+                              </packing>
+                            </child>
+                            <child>
                               <object class="GtkButton" id="btn_suspend_polling">
                                 <property name="label" translatable="yes">Suspend polling</property>
                                 <property name="can_focus">True</property>
