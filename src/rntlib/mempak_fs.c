@@ -5,6 +5,7 @@
  */
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wchar.h>
 #include "mempak.h"
 
@@ -196,6 +197,32 @@ static uint8_t __get_toc_checksum( uint8_t *sector )
 }
 
 /**
+ * @brief Calculate the inode table checksum the way the ares emulator does
+ *
+ * ares (Gamepad::getInodeChecksum) stores the sum of all bytes of the
+ * inode table page (bytes 0x02..0xFF) in the checksum slot at byte 1.
+ * Since the even bytes of a table produced by format_mempak are zero,
+ * this is equivalent to summing the inode values of entries 1..127.
+ * This keeps images formatted here byte-compatible with ares, and with
+ * the checksums games expect when they validate a table.
+ *
+ * @param[in] sector A sector containing an inode table
+ * @return The 8 bit checksum
+ */
+static uint8_t __get_inode_checksum( uint8_t *sector )
+{
+    uint32_t sum = 0;
+    int i;
+
+    for( i = 1; i < 128; i++ )
+    {
+        sum += sector[(i << 1) + 1];
+    }
+
+    return sum & 0xFF;
+}
+
+/**
  * @brief Check a mempak TOC sector for validity
  *
  * @param[in] sector
@@ -217,6 +244,34 @@ static int __validate_toc( uint8_t *sector )
     }
 
     return -1;
+}
+
+/**
+ * @brief Check an inode table page for the given bank
+ *
+ * The checksum stored by games and by the ares emulator depends on the
+ * bank: bank 0 keeps the standard table checksum (entries 5..127, the
+ * first entries are system pages), while the tables of banks 1..N-1
+ * checksum their entries from 1 on, as ares Gamepad::getInodeChecksum
+ * does when summing the whole page.
+ *
+ * @retval 0 if the table is valid
+ * @retval -1 if the table is invalid
+ */
+static int __validate_toc_bank( unsigned int bank, uint8_t *sector )
+{
+    uint8_t sum;
+
+    if( bank == 0 )
+    {
+        sum = __get_toc_checksum( sector );
+    }
+    else
+    {
+        sum = __get_inode_checksum( sector );
+    }
+
+    return (sum == sector[1]) ? 0 : -1;
 }
 
 #if 0
@@ -1000,10 +1055,10 @@ int get_mempak_total_free_space( mempak_structure_t *mpk )
         int cpy = __toc_copy_sector( mpk, bank );
 
         if( read_mempak_sector( mpk, pri, toc_data ) != 0 ||
-            __validate_toc( toc_data ) != 0 )
+            __validate_toc_bank( bank, toc_data ) != 0 )
         {
             if( read_mempak_sector( mpk, cpy, toc_data ) != 0 ||
-                __validate_toc( toc_data ) != 0 )
+                __validate_toc_bank( bank, toc_data ) != 0 )
                 continue; /* skip invalid bank */
         }
 
@@ -1035,122 +1090,107 @@ int get_mempak_total_free_space( mempak_structure_t *mpk )
  */
 int format_mempak( mempak_structure_t *mpk )
 {
+    unsigned int N;
+    uint8_t sector[MEMPAK_BLOCK_SIZE];
+    uint8_t toc[MEMPAK_BLOCK_SIZE];
+    static const int areas[] = { 0x20, 0x60, 0x80, 0xC0 };
+    int a, i;
+
     if( !mpk || !mpk->data ) { return -2; }
 
-    unsigned int N = mpk->n_banks;
+    N = mpk->n_banks;
+
+    /* Start from a clean buffer, like ares formatControllerPak (ram.fill(0x00)) */
+    memset( mpk->data, 0, mpk->data_size );
 
     /* ------------------------------------------------------------------ */
-    /* Page 0 — System header (fixed magic, same for all banks)            */
+    /* Page 0 - System area. The ID block is duplicated in the four        */
+    /* redundant areas (0x20, 0x60, 0x80, 0xC0), following the layout the  */
+    /* ares emulator produces (Gamepad::formatControllerPak):              */
+    /*   +0x01     random field, 6 bits                                    */
+    /*   +0x05..   random serial number fields                            */
+    /*   +0x18     device ID 0x0001                                        */
+    /*   +0x1A     bank count (1 = standard 32 KiB pak, 62 = maximum)      */
+    /*   +0x1B     version 0x00                                           */
+    /*   +0x1C     checksum, +0x1E inverted checksum (0xFFF2 - sum)       */
     /* ------------------------------------------------------------------ */
-    uint8_t sector[MEMPAK_BLOCK_SIZE] = {
-        0x81,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
-        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,
-        0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,
-        0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f,
-        0xff,0xff,0xff,0xff,0x05,0x1a,0x5f,0x13,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
-        0xff,0xff,0x01,0xff,0x66,0x25,0x99,0xcd,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0xff,0xff,0xff,0xff,0x05,0x1a,0x5f,0x13,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
-        0xff,0xff,0x01,0xff,0x66,0x25,0x99,0xcd,
-        0xff,0xff,0xff,0xff,0x05,0x1a,0x5f,0x13,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
-        0xff,0xff,0x01,0xff,0x66,0x25,0x99,0xcd,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0xff,0xff,0xff,0xff,0x05,0x1a,0x5f,0x13,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
-        0xff,0xff,0x01,0xff,0x66,0x25,0x99,0xcd,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00 };
+    {
+        uint8_t block[32];
+        uint32_t sumA = 0, sumB;
 
-    /* Embed bank count in the 4 redundant areas at offset 0x20+0x1A, 0x60+0x1A, etc.
-     * Areas are at 0x20, 0x60, 0x80, 0xC0 (indices 1, 3, 4, 6 × 0x20) */
-    static const int areas[] = { 0x20, 0x60, 0x80, 0xC0 };
-    for( int a = 0; a < 4; a++ )
-        sector[areas[a] + 0x1A] = (uint8_t)N;
+        memset( block, 0, sizeof(block) );
+        block[1]  = (uint8_t)(rand() & 0x3F);
+        block[5]  = (uint8_t)(rand() & 0x07);
+        block[6]  = (uint8_t)(rand() & 0xFF);
+        block[7]  = (uint8_t)(rand() & 0xFF);
+        block[8]  = (uint8_t)(rand() & 0x0F);
+        block[9]  = (uint8_t)(rand() & 0xFF);
+        block[10] = (uint8_t)(rand() & 0xFF);
+        block[11] = (uint8_t)(rand() & 0xFF);
+        block[25] = 0x01;            /* device ID 0x0001 */
+        block[26] = (uint8_t)N;       /* bank count */
+        block[27] = 0x00;             /* version */
+
+        for( i = 0; i < 28; i += 2 )
+        {
+            sumA += ((uint32_t)block[i] << 8) | block[i + 1];
+        }
+        sumA &= 0xFFFF;
+        sumB = (0xFFF2 - sumA) & 0xFFFF;
+        block[28] = (uint8_t)(sumA >> 8);
+        block[29] = (uint8_t)(sumA & 0xFF);
+        block[30] = (uint8_t)(sumB >> 8);
+        block[31] = (uint8_t)(sumB & 0xFF);
+
+        memset( sector, 0, sizeof(sector) );
+        for( a = 0; a < 4; a++ )
+        {
+            memcpy( &sector[areas[a]], block, sizeof(block) );
+        }
+    }
 
     if( write_mempak_sector( mpk, 0, sector ) )
-        return -2;
-
-    /* ------------------------------------------------------------------ */
-    /* Pages 1..N   — Inode table primary  (one page per bank)            */
-    /* Pages N+1..2N — Inode table copy    (one page per bank)            */
-    /* ------------------------------------------------------------------ */
-    uint8_t toc[MEMPAK_BLOCK_SIZE];
-
-    for( unsigned int bank = 0; bank < N; bank++ )
     {
-        /* First data sector for this bank in the TOC's address space */
-        int first_data = (bank == 0)
-                         ? __first_data_sector_bank0( mpk )   /* 1 + 2N + 2 */
-                         : 1;                                  /* bank pages 1..127 */
-
-        memset( toc, 0, sizeof(toc) );
-
-        /* Mark all slots as EMPTY first */
-        for( int i = 0; i < 128; i++ )
-            toc[(i << 1) + 1] = BLOCK_EMPTY;
-
-        /* Slots before firstDataPage are system pages — mark as BLOCK_LAST (used/reserved) */
-        for( int i = 0; i < first_data; i++ )
-            toc[(i << 1) + 1] = BLOCK_LAST;
-
-        /* Fix checksum */
-        toc[1] = __get_toc_checksum( toc );
-
-        int pri = __toc_primary_sector( mpk, bank );
-        int cpy = __toc_copy_sector( mpk, bank );
-
-        if( write_mempak_sector( mpk, pri, toc ) ) return -2;
-        if( write_mempak_sector( mpk, cpy, toc ) ) return -2;
+        return -2;
     }
 
     /* ------------------------------------------------------------------ */
-    /* Pages 2N+1 and 2N+2 — Note table (16 entries × 32 bytes, zeroed)   */
+    /* Pages 1..N     - inode table, one page per bank (page 1 + bank)      */
+    /* Pages N+1..2N  - inode table copy (page 1 + N + bank)                */
+    /* Pages 2N+1, 2N+2 - note table                                       */
+    /*                                                                      */
+    /* Entries before the first data page are left at 0x00 (ares leaves   */
+    /* them zeroed); data entries are marked BLOCK_EMPTY.                   */
     /* ------------------------------------------------------------------ */
-    int note_sec = __note_table_sector( mpk );
-    memset( sector, 0, sizeof(sector) );
-    if( write_mempak_sector( mpk, note_sec,     sector ) ) return -2;
-    if( write_mempak_sector( mpk, note_sec + 1, sector ) ) return -2;
+    for( unsigned int bank = 0; bank < N; bank++ )
+    {
+        int first_data = (bank == 0) ? __first_data_sector_bank0( mpk ) : 1;
+
+        memset( toc, 0, sizeof(toc) );
+
+        for( i = first_data; i < 128; i++ )
+        {
+            toc[(i << 1) + 1] = BLOCK_EMPTY;
+        }
+
+        /* Checksum as calculated by ares (Gamepad::getInodeChecksum) */
+        toc[1] = __get_inode_checksum( toc );
+
+        if( write_mempak_sector( mpk, __toc_primary_sector( mpk, bank ), toc ) ) { return -2; }
+        if( write_mempak_sector( mpk, __toc_copy_sector( mpk, bank ), toc ) ) { return -2; }
+    }
+
+    /* Note table (16 entries x 32 bytes, zeroed) */
+    {
+        int note_sec = __note_table_sector( mpk );
+        memset( sector, 0, sizeof(sector) );
+        if( write_mempak_sector( mpk, note_sec,     sector ) ) { return -2; }
+        if( write_mempak_sector( mpk, note_sec + 1, sector ) ) { return -2; }
+    }
 
     return 0;
 }
 
-/**
- * @brief Read the data associated with an entry on a mempak
- *
- * Given a valid mempak entry fetched by get_mempak_entry, retrieves the contents
- * of the entry.  The calling function must ensure that enough room is available in
- * the passed in buffer for the entire entry.  The entry structure itself contains
- * the number of blocks used to store the data which can be multiplied by
- * #MEMPAK_BLOCK_SIZE to calculate the size of the buffer needed.
- *
- * @param[in]  controller
- *             The controller (0-3) to read the entry data from
- * @param[in]  entry
- *             The entry structure associated with the data to be read.  An entry
- *             structure can be fetched based on index using #get_mempak_entry
- * @param[out] data
- *             The data associated with an entry
- *
- * @retval 0 if the entry was successfully read
- * @retval -1 if input parameters were out of bounds or the entry was corrupted somehow
- * @retval -2 if the mempak was not present or bad
- * @retval -3 if the data couldn't be read
- */
 int read_mempak_entry_data( mempak_structure_t *mpk, entry_structure_t *entry, uint8_t *data )
 {
     int toc;
